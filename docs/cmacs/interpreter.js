@@ -676,7 +676,7 @@ class TokenScanner {
     skip() {
         const top = this.top();
         ++top.pos;
-        while (top.pos >= top.tokens.length && this.stack.length > 1)
+        while (this.top().pos >= this.top().tokens.length && this.stack.length > 1)
             this.stack.pop();
     }
 }
@@ -1029,16 +1029,22 @@ function create_line() {
     const el = document.createElement("tr");
     el.classList.add("mrow");
     const td1 = document.createElement("td");
+    const scrollwrap = document.createElement("div");
+    scrollwrap.classList.add("mline-wrapper");
     const inner = document.createElement("div");
     inner.classList.add("mline");
     const i = document.createElement("input");
     i.type = "text";
+    i.spellcheck = false;
+    i.autocomplete = "off";
+    i.autocapitalize = "none";
     i.addEventListener("input", reparse_all);
     const ovr = document.createElement("div");
     inner.append(i, ovr);
     const elab = document.createElement("div");
     elab.classList.add("elab");
-    td1.append(inner, elab);
+    scrollwrap.append(inner, elab);
+    td1.append(scrollwrap);
     const td2 = document.createElement("td");
     const errs = document.createElement("div");
     errs.classList.add("merrs");
@@ -1116,7 +1122,6 @@ load: if (mis !== null) {
         break load;
     }
     let ri = first.next;
-    console.log(data);
     if (data.length !== 0) {
         ri.input.value = data[0];
         for (let i = 1; i < data.length; ++i) {

@@ -3,32 +3,35 @@ body{
     flex-direction: column;
     align-items: center;
     margin-top: 15vh;
+    width: 75%;
 }
-.mline{
+.mline-wrapper{
+    overflow-x: auto;
+    scrollbar-gutter: stable;
     background-color: light-dark(white,black);
-    position: relative;
-    display: flex;
-    min-width: 40ch;
-    height: 1lh;
-    >input{
-        font: 15pt monospace;
-        appearance: none;
-        border: none;
-        padding: 0;
-        position: absolute;
-        width: 100%;
-        height: 100%;
-        color: transparent;
-        background: none;
-        caret-color: light-dark(black,white);
-        &::selection{
-            color: transparent;
-            background-color: #2aaaff5b;
-        }
-    }
-    >div{
+    >.mline{
+        position: relative;
+        display: flex;
+        min-width: fit-content;
+        height: 1lh;
         font: 15pt monospace;
         white-space: pre;
+        >input{
+            font: 15pt monospace;
+            appearance: none;
+            border: none;
+            padding: 0;
+            position: absolute;
+            width: 100%;
+            height: 1lh;
+            color: transparent;
+            background: none;
+            caret-color: light-dark(black,white);
+            &::selection{
+                color: transparent;
+                background-color: #2aaaff5b;
+            }
+        }
     }
 }
 .merrs{
@@ -53,7 +56,7 @@ body{
 #widget{
     border-collapse: collapse;
     table-layout: fixed;
-    width: min(100ch, 100%);
+    width: 100%;
     td{
         border: 1px solid light-dark(black,white);
         vertical-align: top;
