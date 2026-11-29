@@ -797,48 +797,42 @@ function step_pptoks(pptoks: TokenScanner,map: Map<string,MacroDefinition>,elab:
             pptoks.skip();
             const mref = map.get(pptok.data);
             if(mref !== undefined){
-                if(mref.is_func){
+                if(sad){
+                    pptok = {type: "blue",data: pptok.data};
+                }else if(mref.is_func){
                     const lp = pptoks.peek();
                     if(lp !== undefined && lp.type === "punctuator" && lp.data === "("){
-                        if(sad){
-                            pptok = {type: "blue",data: pptok.data};
-                        }else{
-                            pptoks.skip();
-                            const ppargv = scan_ppargs(pptoks,mref.parc,mref.isva,map);
-                            const rest = pptoks.rest();
-                            const replist = expandargs(mref.replist,ppargv);
-                            pptoks.push(replist,pptok.data);
-                            const ral: StepToken[] = [pptok,lp];
-                            const ppargtoks = ppargv.map(a => ({type: "arg",data: a.expanded} satisfies StepToken));
-                            for(let i=0;i<ppargtoks.length;++i){
-                                if(i !== 0) ral.push({type: "punctuator",data: ","});
-                                ral.push(ppargtoks[i]);
-                            }
-                            ral.push({type: "punctuator",data: ")"});
-                            const arg_scanning_step = (dst as StepToken[]).concat({type: "replacing",data: ral},...rest);
-                            if(ppargv.some(x => x.used)){
-                                const dets = render_step_dets(arg_scanning_step,elab);
-                                for(const pparg of ppargv){
-                                    if(pparg.used) dets.append(pparg.steps);
-                                }
-                            }else{
-                                render_step(arg_scanning_step,elab);
-                            }
-                            render_step((dst as StepToken[]).concat({type: "expanded",data: replist},...rest),elab);
-                            continue;
-                        }
-                    }
-                }else{
-                    if(sad){
-                        pptok = {type: "blue",data: pptok.data};
-                    }else{
+                        pptoks.skip();
+                        const ppargv = scan_ppargs(pptoks,mref.parc,mref.isva,map);
                         const rest = pptoks.rest();
-                        const replist = mref.replist as SourceToken[];
+                        const replist = expandargs(mref.replist,ppargv);
                         pptoks.push(replist,pptok.data);
-                        render_step((dst as StepToken[]).concat({type: "replacing",data: [pptok]},rest),elab);
-                        render_step((dst as StepToken[]).concat({type: "expanded",data: replist},rest),elab);
+                        const ral: StepToken[] = [pptok,lp];
+                        const ppargtoks = ppargv.map(a => ({type: "arg",data: a.expanded} satisfies StepToken));
+                        for(let i=0;i<ppargtoks.length;++i){
+                            if(i !== 0) ral.push({type: "punctuator",data: ","});
+                            ral.push(ppargtoks[i]);
+                        }
+                        ral.push({type: "punctuator",data: ")"});
+                        const arg_scanning_step = (dst as StepToken[]).concat({type: "replacing",data: ral},...rest);
+                        if(ppargv.some(x => x.used)){
+                            const dets = render_step_dets(arg_scanning_step,elab);
+                            for(const pparg of ppargv){
+                                if(pparg.used) dets.append(pparg.steps);
+                            }
+                        }else{
+                            render_step(arg_scanning_step,elab);
+                        }
+                        render_step((dst as StepToken[]).concat({type: "expanded",data: replist},...rest),elab);
                         continue;
                     }
+                }else{
+                    const rest = pptoks.rest();
+                    const replist = mref.replist as SourceToken[];
+                    pptoks.push(replist,pptok.data);
+                    render_step((dst as StepToken[]).concat({type: "replacing",data: [pptok]},rest),elab);
+                    render_step((dst as StepToken[]).concat({type: "expanded",data: replist},rest),elab);
+                    continue;
                 }
             }
         }else{
