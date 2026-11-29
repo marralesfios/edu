@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html>
+    <head>
+        <title>A Deep Dive into Preprocessing Macros, Part 1</title>
+        <link rel="stylesheet" href="../page.css">
+        <link rel="stylesheet" href="cmacs.css">
+        <link rel="stylesheet" href="cmacshl.css">
+    </head>
+    <body>
+<h1>A Deep Dive into Preprocessing Macros, Part 1</h1>
+<section>
+<p>
+Aah, the C/C++ preprocessor. For most people, their only interactions with the preprocessors are using <code class="pp">#include</code> to include headers, maybe <code class="pp">#define</code> and <code class="pp">#ifndef</code> for header guards, and <em>maybe</em> <code class="pp">#if</code> for testing for the compiler environment properties. However, it can do so much more... In this series, we'll be exploring strange, abominable, non-standard and even compiler-crashing ways to abuse the macro system. But before we begin, I want to present you with a quote from the (draft) C2y standard itself:
+</p>
+<blockquote>
+EXAMPLE There are cases where it is not clear whether a replacement is nested or not. For example, given the
+following macro definitions:
+<pre><code><span class="pp">#define f(a) a*g</span>
+<span class="pp">#define g(a) f(a)</span></code></pre>
+the invocation
+<pre><code><span class="mr">f(<span class="ma">2</span>)</span>(<span class="ma">9</span>)</code></pre>
+can expand to either
+<pre><code><span class="me">2*f</span>(<span class="ma">9</span>)</code></pre>
+or
+<pre><code><span class="me">2*9*g</span></code></pre>
+[;] Strictly conforming programs are not permitted to depend on such unspecified behavior.
+</blockquote>
+<p>
+Yep, even the C standard doesn't know how to deal with some macros.
+</p>
+<p><strong>
+CAVEAT: I am not a preprocessor expert. As you can see, the C/C++ standards do not go into much detail when describing the exact macro substitution rules, which means that a lot of the content below are from my (somewhat limited) experience playing with GCC rather than rigorous interpretations of standardese (in other words, if you find anything contradictory to what is said below, it's probably my fault instead of the compiler's). That said, most of the material should still be accurate, and, if nothing else, I hope it can give you an <em>intuitive</em> understanding of the preprocessor rules.
+</strong></p>
+</section>
+<section>
+<h2>Introduction to macros</h2>
+<p>
+<em>Preprocessing macros</em> are essentially special identifiers introduced with a <code class="pp">#define</code> preprocessing directive. Such a directive has the form <code class="pp">#define [name of macro] [replacement list]</code>. After a <code class="pp">#define</code> that introduces a macro is seen, anything that matches the macro's form is replaced with the macro's <em>replacement list</em> (i.e. the tokens that the macro is defined to expand to). This is called <em>macro expansion</em>. After a macro has expanded, the result of the expansion is re-scanned for macros, and any macros occuring in the replacement result are replaced again, and so on, until there are no macros left (however, recursion is not allowed, as will be discussed below). Note that the occurence of a macro inside another <code class="pp">#define</code> directive is <em>not</em> replaced. For example,
+</p>
+<pre><code class="pp">#define mName A
+#define mRepl B
+#define mName mRepl</code></pre>
+<p>
+will NOT mean <code class="pp">#define A B</code>. In fact, the above code is illegal because it would attempt to redefine <code class="pp">mName</code> as something else. GCC is lenient here in that it would only give a warning by default, not an error. (A corollary of this is that the order of macro definitions do not matter.)
+</p>
+<p>
+There are two kinds of macros: <em>object-like</em> macros and <em>function-like</em> macros. Object-like macros are simple: they match any occurence of the macro's name. For example:
+</p>
+<pre><code><span class="pp">#define GREETING "hello"</span>
+<span class="mr">GREETING</span></code></pre>
+<p>
+expands to <code class="me">"hello"</code>. (note the color coding: <span class="pp">green</span> means a preprocessing directive, <span class="mr">blue</span> means a macro that's about to be replaced, and <span class="me">pink with underline</span> means the things that a macro has just expanded to. Yes, I have to highlight every single piece of code in this series by hand.)
+</p>
+<p>
+Function-like macros, as their name implies, are like functions in that they can take arguments. They only match occurences of their name with parentheses immediately following them. When a function-like macro is invoked, it is replaced with its body, and any parameters are immediately replaced by the argument values. For example:
+</p>
+<pre><code><span class="pp">#define MULTIPLY(<span class="mp">a</span>,<span class="mp">b</span>) <span class="mp">a</span> * <span class="mp">b</span></span>
+MULTIPLY <span class="mr">MULTIPLY(<span class="ma">3</span>,<span class="ma">4</span>)</span></code></pre>
+<p>
+expands to <code>MULTIPLY <span class="me">3 * 4</span></code> (macro parameters are <span class="mp">purple</span> and arguments are <span class="ma">underlined gold</span>); The first occurence of <code>MULTIPLY</code> doesn't have parentheses, so it is kept unchanged.
+</p>
+<p>
+The last parameter of a function-like macro may also be <code>...</code>, in which case the macro is <em>variadic</em>. In this case, the function-like macro can accept any number of extra arguments, which will all be captured by the ellipses. Inside the replacement list, the <span class="details" title="It's not defined as a keyword in the syntax, but for our purposes, you can treat it as one.">keyword</span> <code class="mp">__VA_ARGS__</code> represents the comma-separated list of all such extra arguments (Note however, that there is no built-in way to "index" into this list). Additionally, the "function-like keyword" <code class="mp">__VA_OPT__(<span class="grey">stuff</span>)</code> will expand to <code>stuff</code> if <code class="mp">__VA_ARGS__</code> is <em>not</em> empty, and nothing otherwise. Initially, this was intended to allow users to avoid invalid trailing commas in macro expansions, but as you will soon see, it can be abused to do much more.
+</p>
+<pre><code><span class="grey">// C code</span>
+<span class="pp">#define INTARRAY(<span class="mp">...</span>) (int[]){1,2 <span class="mp">__VA_OPT__(<span class="pp">,</span>)</span> <span class="mp">__VA_ARGS__</span>}</span>
+<span class="mr">INTARRAY()</span> <span class="mr">INTARRAY(<span class="ma">3</span>,<span class="ma">4</span>)</span>
+<span class="grey">// expands to</span>
+<span class="me">(int[]){1,2 }</span> <span class="me">(int[]){1,2 , 3,4}</span>
+</code></pre>
+<p>
+(Observe that the expanded form has some ugly whitespace; from now on, we'll omit them and reformat the outputs, since they're generally irrelevant.)
+</p>
+<p>
+Now, consider the following macro:
+</p>
+<pre><code><span class="pp">#define RECURSIVE RECURSIVE</span></code></pre>
+<p>
+Based only on the rules above, this macro would cause infinite recursion when expanded. To avoid this, an additional rule is introduced, namely that any appearance of a macro's name inside its own expansion (either directly, or indirectly after expanding any nested macro references) is not considered for further expansion. This is sometimes called "painting the macro blue". To understand this rule better, let's consider a slightly more complex example:
+</p>
+<pre><code><span class="pp">#define A B</span>
+<span class="pp">#define B A</span>
+<span class="mr">A</span></code></pre>
+<p>
+Here, the macros are mutually recursive. First, <code class="mr">A</code> is replaced with its replacement list, <code class="me">B</code>, then we scan the text again for macro replacements. This time, we replace <code class="mr">B</code> with <code class="mx">A</code>. However, noting that the <code>B</code> ultimately came from expanding <code>A</code> in the first place, we mark this <code>A</code> ineligible for expansion (which we'll denote in <span class="mx">red</span>, despite the name of this feature, as I think it looks nicer this way). This marks the end of the macro replacement process, and the final result is a single <code>A</code> (yes, it is exactly what we started with!). Before you move on, see if you can convince yourself that a bare <code>B</code> would also ultimately expand to itself.
+</p>
+<p>
+There are two more features that I have yet to mention, which are <code class="ms">#</code> and <code class="tp">##</code>. The rules around them are rather complex, so I will leave the proper explanation to Part 2, and just briefly show the main idea behind these oeprators. If <code class="mp">a</code> is a macro parameter, then <code class="ms">#a</code> is a string literal containing the argument passed into the macro. If <code class="mp">a</code> and <code class="mp">b</code> are either identifiers or macro parameters, <code class="tp"><span class="mp">a</span> ## <span class="mp">b</span></code> represents their values "pasted", or joined together, without spaces in-between, but only if the last token in <code class="mp">a</code> combined with the first token in <code class="mp">b</code> forms a SINGULAR valid token. Additionally, parameter used as operands to <code class="ms">#</code> and <code class="tp">##</code> are special: that any macros occuring in the argument will not be replaced. Here are some examples to illustrate these behaviors:
+</p>
+<pre><code><span class="pp">#define foo bar</span>
+<span class="pp">#define str(<span class="mp">x</span>) <span class="ms">#x</span> <span class="tp"><span class="mp">x</span> ## <span class="pp">str</span></span>
+<span class="pp">#define str_indirect(<code class="mp">x</code>) str(<code class="mp">x</code>)</span>
+
+<span class="mr">str(<code class="ma">foo</code>)</span> <span class="grey">// expands to <span class="me">"foo" foostr</span></span>
+<span class="mr">str_indirect(<code class="ma">foo</code>)</span> <span class="grey">// expands to <span class="me mr">str(<span class="ma">bar</span>)</span>, then <span class="me">"bar" barstr</span></span>
+<span class="mr">str(<code class="ma">&lt;</code>)</span> <span class="grey">// ERROR because the pasted <span class="me">&lt;str</span> is not a valid token</span></code></pre>
+<p>
+With that, we conclude the basics of macro expansion. In the next part, we'll examine some non-obvious macro expansion examples, as well as discuss the behavior of # and ## more in-depth.
+</p>
+</section>
+    </body>
+</html>

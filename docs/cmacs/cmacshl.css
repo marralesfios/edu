@@ -1,0 +1,38 @@
+.pp{
+    color: light-dark(green,#00d700);
+}
+.ma{
+    /* border: 1px solid light-dark(#c28f0d,#f5b921); */
+    text-decoration: 1px solid underline;
+    color: light-dark(#c28f0d,#f5b921);
+}
+.mr{
+    color: light-dark(#4141ff,#8698ff);
+}
+.me{
+    /* border: 1px solid light-dark(#ff48b9,#ff82cf); */
+    text-decoration: 1px solid underline;
+    color: light-dark(#ff48b9,#ff82cf);
+}
+.mx{
+    color: light-dark(red,#ff5e5e);
+}
+.ms{
+    color: light-dark(#977b56,burlywood);
+}
+.tp{
+    color: light-dark(#009797,#00d9d9);
+}
+.mp{
+    color: light-dark(#9d25ff, #c888ff);
+}
+.punct{
+    font-weight: bold;
+}
+.num{
+    color: light-dark(purple,#d100d1);
+}
+.tlit{
+    color: #00d776;
+    font-weight: bold;
+}

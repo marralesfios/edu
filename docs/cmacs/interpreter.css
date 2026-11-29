@@ -1,0 +1,67 @@
+body{
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    margin-top: 15vh;
+}
+.mline{
+    background-color: light-dark(white,black);
+    position: relative;
+    display: flex;
+    min-width: 40ch;
+    height: 1lh;
+    >input{
+        font: 15pt monospace;
+        appearance: none;
+        border: none;
+        padding: 0;
+        position: absolute;
+        width: 100%;
+        height: 100%;
+        color: transparent;
+        background: none;
+        caret-color: light-dark(black,white);
+        &::selection{
+            color: transparent;
+            background-color: #2aaaff5b;
+        }
+    }
+    >div{
+        font: 15pt monospace;
+        white-space: pre;
+    }
+}
+.merrs{
+    /* min-width: 50ch; */
+    font-size: small;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+}
+.errmsg{
+    color: red;
+}
+.elab{
+    font: 15pt monospace;
+    details>:not(summary){
+        margin-left: 2ch;
+    }
+}
+.err{
+    text-decoration: 1px wavy red underline;
+}
+#widget{
+    border-collapse: collapse;
+    table-layout: fixed;
+    width: min(100ch, 100%);
+    td{
+        border: 1px solid light-dark(black,white);
+        vertical-align: top;
+        &:first-child{
+            width: 65%;
+        }
+    }
+}
+h1{
+    font-size: large;
+}

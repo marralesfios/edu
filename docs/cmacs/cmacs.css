@@ -1,0 +1,12 @@
+body{
+    align-items: stretch;
+}
+h1{
+    text-align: center;
+}
+h2{
+    text-align: center;
+}
+.grey{
+    color: light-dark(#666666,#b4b4b4);
+}

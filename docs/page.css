@@ -1,9 +1,21 @@
+html{
+    color-scheme: light dark;
+    background-color: light-dark(#f9eddb,#202122);
+    font-size: 120%;
+    color: light-dark(black,white);
+}
 body{
     display: flex;
     flex-direction: column;
     align-items: center;
     width: min(max(55vw, 100ch), 95vw);
     margin: 0 auto;
+}
+h1{
+    font-size: 140%;
+}
+pre:has(>code){
+    margin: .4lh 0;
 }
 code{
     white-space: pre-wrap;
@@ -16,4 +28,14 @@ img.icon{
 span.details{
     text-decoration: 1px dotted underline;
     cursor: help;
+}
+blockquote{
+    border-left: 4px solid gray;
+    padding-left: 10px;
+    padding-top: 5px;
+    padding-bottom: 5px;
+    color: light-dark(#575757,#a0a0a0);
+    code{
+        color: light-dark(black,white);
+    }
 }
