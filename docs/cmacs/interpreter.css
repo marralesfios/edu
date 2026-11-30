@@ -84,6 +84,9 @@ h1{
 .expr-unused{
     opacity: 50%;
 }
+.help{
+    text-decoration: 1px dotted underline;
+}
 .det-unused>summary{
     opacity: 50%;
 }

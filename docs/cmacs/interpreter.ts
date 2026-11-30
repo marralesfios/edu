@@ -397,7 +397,7 @@ class MacroDefinition{
                     const partype = (israw ? "raw-parameter" : "parameter");
                     if(par !== undefined){
                         tokens.push({type: partype,data: par});
-                        this.pseq.push({ind: par,vaopt: nested});
+                        if(!israw) this.pseq.push({ind: par,vaopt: nested});
                         s.spn(idt,"mp");
                         continue tokproc;
                     }else if(idt === "__VA_ARGS__"){
@@ -752,8 +752,9 @@ class ExpansionError{
 };
 function render_error(what: string,elab: HTMLElement){
     const row = document.createElement("div");
-    rdspn(row,what,"errmsg");
+    const spn = rdspn(row,what,"errmsg");
     elab.append(row);
+    return spn;
 }
 function preprocess_pparg(seq: SourceToken[],env: ExpansionEnv,ind: number,useful: boolean): PPSteppedArg{
     const prevctr = env.counter;
@@ -770,7 +771,12 @@ function preprocess_pparg(seq: SourceToken[],env: ExpansionEnv,ind: number,usefu
         return {expanded: exp,unexpanded: seq,useful,steps: elab};
     }catch(e){
         if(e instanceof ExpansionError){
-            render_error(e.toString(),elab);
+            const err = render_error(e.toString(),elab);
+            if(!useful){
+                err.classList.add("details","expr-unused");
+                err.append("*");
+                err.title = "errors in unexpanded arguments are ignored";
+            }
             if(!useful) env.counter = prevctr;
             return {expanded: [{type: "miscellaneous",data: "<error>"}],unexpanded: seq,steps: elab,useful,error: e};
         }else{
@@ -896,15 +902,19 @@ function step_pptoks(pptoks: TokenScanner,env: ExpansionEnv,elab: HTMLElement): 
                             const arg_scanning_step = (dst as StepToken[]).concat({type: "replacing",data: ral},...rest);
                             
                             let error: ExpansionError | undefined = undefined;
-                            const dets = render_step_dets(arg_scanning_step,elab);
-                            for(let i=0;i<ppargv.length;++i){
-                                const pparg = ppargv[i];
-                                if(pparg.useful && pparg.error !== undefined){
-                                    render_error(`In argument #${i+1}: ${pparg.error.toString()}`,elab);
-                                    error = pparg.error;
+                            if(ppargv.length !== 0){
+                                const dets = render_step_dets(arg_scanning_step,elab);
+                                for(let i=0;i<ppargv.length;++i){
+                                    const pparg = ppargv[i];
+                                    if(pparg.useful && pparg.error !== undefined){
+                                        render_error(`In argument #${i+1}: ${pparg.error.toString()}`,elab);
+                                        error = pparg.error;
+                                    }
+                                    dets.append(pparg.steps);
+                                    if(!pparg.useful) pparg.steps.classList.add("det-unused");
                                 }
-                                dets.append(pparg.steps);
-                                if(!pparg.useful) pparg.steps.classList.add("det-unused");
+                            }else{
+                                render_step(arg_scanning_step,elab);
                             }
                             if(error !== undefined){
                                 throw error;
