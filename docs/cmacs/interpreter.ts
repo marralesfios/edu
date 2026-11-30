@@ -80,12 +80,12 @@ class Scanner{
         return this.s;
     }
 };
-function rdspn(ws: boolean,el: HTMLElement,text: string,...cls: string[]){
+function rdspn(el: HTMLElement,text: string,...cls: string[]){
     if(text.length === 0) throw new Error("internal error");
     const spn = document.createElement("span");
     spn.classList.add(...cls);
     spn.textContent = text;
-    if(ws) el.append(rblnk());
+    el.append(rblnk());
     el.append(spn);
     return spn;
 }
@@ -205,7 +205,7 @@ class Formatter{
         return this.el;
     }
 };
-type SourceToken = {type: "identifier" | "number" | "punctuator" | "miscellaneous" | "text-literal" | "blue",data: string} | {type: "paste",data: "##"} | {type: "placemark",data: ""};
+type SourceToken = {type: "identifier" | "number" | "punctuator" | "miscellaneous" | "text-literal" | "blue",data: string} | {type: "paste",data: "##" | "%:%:"} | {type: "placemark",data: ""};
 type Token = SourceToken | {type: "parameter" | "raw-parameter" | "stringize",data: number} | {type: "vaopt",vaind: number,data: Token[]};
 function scan_pptok(s: Scanner): {token: SourceToken,error: string | null} | null{
     let [encoding_prefix,ch] = s.scan_peek_opt(/u8|u|U|L/y);
@@ -266,7 +266,7 @@ function scan_pptok(s: Scanner): {token: SourceToken,error: string | null} | nul
         }else{
             const punct = s.scan(/#(?:#?)|<:|:>|<%|%>|%:(?:%:)?|->|\+\+|--|&&|\|\||!=|::|\.\.\.|(?:<<|>>|[+*/%&^|<>=-])=?|[[\](){}.~!?:;,]/y);
             if(punct !== null){
-                if(punct === "##"){
+                if(punct === "##" || punct === "%:%:"){
                     return {token: {type: "paste",data: punct},error: null};
                 }else{
                     return {token: {type: "punctuator",data: punct},error: null};
@@ -436,9 +436,9 @@ class MacroDefinition{
                 }
                 case "punctuator":
                     switch(pptok.token.data){
-                        case "#":
+                        case "#": case "%:":
                             s.spenter("ms");
-                            s.add("#");
+                            s.add(pptok.token.data);
                             s.skipwspc();
                             const idt = s.rdident_raw();
                             if(idt.length === 0){
@@ -561,26 +561,49 @@ class RowInfo{
         return this.el;
     }
 };
-function render_pptok(tok: SourceToken,to: HTMLElement,ws: boolean){
+function render_srcpptok(tok: SourceToken,to: Formatter){
     switch(tok.type){
         case "identifier":
         case "miscellaneous":
-            rdspn(ws,to,tok.data);
+            to.add(tok.data);
             break;
         case "number":
-            rdspn(ws,to,tok.data,"num");
+            to.spn(tok.data,"num");
             break;
         case "punctuator":
-            rdspn(ws,to,tok.data,"punct");
+            to.spn(tok.data,"punct");
             break;
         case "paste":
-            rdspn(ws,to,tok.data,"tp");
+            to.spn(tok.data,"tp");
             break;
         case "text-literal":
-            rdspn(ws,to,tok.data,"tlit");
+            to.spn(tok.data,"tlit");
             break;
         case "blue":
-            rdspn(ws,to,tok.data,"mx");
+            to.spn(tok.data,"mx");
+            break;
+    }
+}
+function render_pptok(tok: SourceToken,to: HTMLElement){
+    switch(tok.type){
+        case "identifier":
+        case "miscellaneous":
+            rdspn(to,tok.data);
+            break;
+        case "number":
+            rdspn(to,tok.data,"num");
+            break;
+        case "punctuator":
+            rdspn(to,tok.data,"punct");
+            break;
+        case "paste":
+            rdspn(to,tok.data,"tp");
+            break;
+        case "text-literal":
+            rdspn(to,tok.data,"tlit");
+            break;
+        case "blue":
+            rdspn(to,tok.data,"mx");
             break;
     }
 }
@@ -588,7 +611,7 @@ function render_replist(replist: readonly SourceToken[],to: HTMLElement){
     const el = document.createElement("span");
     el.classList.add("me");
     for(const reptok of replist){
-        render_pptok(reptok,el,true);
+        render_pptok(reptok,el);
     }
     to.append(el);
 }
@@ -786,7 +809,7 @@ function render_step_dets(step: StepToken[],elab: HTMLElement){
 // sequence-modifying
 function step_pptoks(pptoks: TokenScanner,map: Map<string,MacroDefinition>,elab: HTMLElement): SourceToken[]{
     const dst: SourceToken[] = [];
-    for(let expstep=500;expstep--;){
+    for(let expstep=600;expstep--;){
         let pptok = pptoks.peek();
         if(pptok === undefined){
             render_step(dst,elab);
@@ -828,7 +851,7 @@ function step_pptoks(pptoks: TokenScanner,map: Map<string,MacroDefinition>,elab:
                     }
                 }else{
                     const rest = pptoks.rest();
-                    const replist = mref.replist as SourceToken[];
+                    const replist = expandargs(mref.replist,[]);
                     pptoks.push(replist,pptok.data);
                     render_step((dst as StepToken[]).concat({type: "replacing",data: [pptok]},rest),elab);
                     render_step((dst as StepToken[]).concat({type: "expanded",data: replist},rest),elab);
@@ -846,7 +869,7 @@ function step_pptoks(pptoks: TokenScanner,map: Map<string,MacroDefinition>,elab:
 }
 function render_spptoks(toks: SourceToken[],to: HTMLElement){
     for(const tok of toks){
-        render_pptok(tok,to,true);
+        render_pptok(tok,to);
     }
 }
 function rblnk(){
@@ -879,7 +902,7 @@ function render_pptoks(toks: StepToken[],to: HTMLElement){
                 break;
             }
             default:
-                render_pptok(st,to,true);
+                render_pptok(st,to);
                 break;
         }
     }
@@ -891,15 +914,16 @@ function maceval(s: Formatter,map: Map<string,MacroDefinition>,elab: HTMLElement
         const pptok = scan_pptok(s.scanner);
         if(pptok === null) break;
         if(pptok.error !== null) s.errnext(pptok.error);
+        if(pptok.token.data === "__VA_ARGS__" || pptok.token.data === "__VA_OPT__") s.errnext(`${pptok.token.data} not allowed outside macro definition`);
         pptoks.push(pptok.token);
-        render_pptok(pptok.token,s.elt,false);
+        render_srcpptok(pptok.token,s);
     }
     try{
         step_pptoks(new TokenScanner(pptoks),map,elab);
     }catch(e){
         if(e instanceof ExpansionError){
             const row = document.createElement("div");
-            rdspn(false,row,e.toString(),"errmsg");
+            rdspn(row,e.toString(),"errmsg");
             elab.append(row);
         }else throw e;
     }
@@ -916,10 +940,11 @@ function reparse_all(){
         ri.elaboration.replaceChildren();
         const fmt = new Formatter(tc,ri.output,ri.error);
         fmt.skipwspc();
-        if(fmt.peek() === "#"){
+        const ppintro = fmt.scan(/(?:#|%:)(?!#|%:)/y);
+        if(ppintro !== null){
             fmt.spenter("pp");
-            fmt.add(fmt.peek()!);
-            fmt.skip();
+            fmt.add(ppintro);
+            fmt.skipwspc();
             let idt: string;
             if((idt = fmt.rdident_raw()) === "define"){
                 fmt.add(idt);
