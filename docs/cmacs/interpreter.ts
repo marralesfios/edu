@@ -280,6 +280,8 @@ function scan_pptok(s: Scanner): {token: SourceToken,error: string | null} | nul
 }
 class MacroDefinition{
     private parv = new Map<string,number>();
+    private pseq: {ind: number,vaopt: boolean}[] = [];
+    private pc: number = 0;
     private vari: boolean = false;
     private func: boolean;
     private tokens: Token[];
@@ -314,6 +316,7 @@ class MacroDefinition{
                         }
                         const ell = s.scanfor(/[.\w]/);
                         if(ell === "..."){
+                            ++this.pc;
                             this.vari = true;
                             const elle = s.spn("...","mp");
                             s.skipwspc();
@@ -340,8 +343,9 @@ class MacroDefinition{
                                 pnel.classList.add("err");
                                 s.adderr(`Duplicate parameter ${pn}`);
                             }else{
-                                this.parv.set(pn,this.parv.size);
+                                this.parv.set(pn,this.pc);
                             }
+                            ++this.pc;
                             s.skipwspc();
                             ch = s.peek();
                             if(ch === ","){
@@ -360,7 +364,7 @@ class MacroDefinition{
             }
         }else s.skipwspc();
         this.tokens = [];
-        MacroDefinition.scan(this.tokens,s,this.parv,this.vari,false);
+        this.scan(this.tokens,s,false);
     }
     get is_func(){
         return this.func;
@@ -369,12 +373,15 @@ class MacroDefinition{
         return this.tokens;
     }
     get parc(){
-        return this.parv.size;
+        return this.pc;
+    }
+    get resorder(){
+        return this.pseq;
     }
     get isva(){
         return this.vari;
     }
-    private static scan(tokens: Token[],s: Formatter,parv: Map<string,number>,vari: boolean,nested: boolean){
+    private scan(tokens: Token[],s: Formatter,nested: boolean){
         let paren: number = 0;
         tokproc:
         while(true){
@@ -385,28 +392,32 @@ class MacroDefinition{
             switch(pptok.token.type){
                 case "identifier": {
                     const idt = pptok.token.data;
-                    const par = parv.get(idt);
-                    const partype = (tokens.length !== 0 && tokens[tokens.length-1].type === "paste" ? "raw-parameter" : "parameter");
+                    const par = this.parv.get(idt);
+                    const israw = tokens.length !== 0 && tokens[tokens.length-1].type === "paste";
+                    const partype = (israw ? "raw-parameter" : "parameter");
                     if(par !== undefined){
                         tokens.push({type: partype,data: par});
+                        this.pseq.push({ind: par,vaopt: nested});
                         s.spn(idt,"mp");
                         continue tokproc;
                     }else if(idt === "__VA_ARGS__"){
-                        if(vari){
+                        if(this.vari){
                             s.spn(idt,"mp");
+                            this.pseq.push({ind: this.pc-1,vaopt: nested});
                         }else{
                             s.spnerr("mp",idt,"__VA_ARGS__ in non-variadic macro");
                         }
-                        tokens.push({type: partype,data: parv.size});
+                        tokens.push({type: partype,data: this.pc-1});
                         continue tokproc;
                     }else if(idt === "__VA_OPT__"){
                         s.spenter("mp");
-                        if(!vari){
+                        if(!this.vari){
                             s.errnext("__VA_OPT__ in non-variadic macro");
                         }
                         if(nested){
                             s.errnext("__VA_OPT__ cannot be nested");
                         }
+                        this.pseq.push({ind: this.pc-1,vaopt: nested});
                         s.add(idt);
                         s.skipwspc();
                         let ch = s.peek();
@@ -415,9 +426,9 @@ class MacroDefinition{
                             s.skip();
                             const subseq: Token[] = [];
                             s.spenter("pp");
-                            const closed = this.scan(subseq,s,parv,vari,true);
+                            const closed = this.scan(subseq,s,true);
                             s.spleave();
-                            tokens.push({type: "vaopt",vaind: parv.size,data: subseq});
+                            tokens.push({type: "vaopt",vaind: this.pc-1,data: subseq});
                             if(closed){
                                 s.add(")");
                             }else{
@@ -436,7 +447,7 @@ class MacroDefinition{
                 }
                 case "punctuator":
                     switch(pptok.token.data){
-                        case "#": case "%:":
+                        case (this.func ? "#" : ""): case "%:":
                             s.spenter("ms");
                             s.add(pptok.token.data);
                             s.skipwspc();
@@ -444,14 +455,14 @@ class MacroDefinition{
                             if(idt.length === 0){
                                 s.errall("Parameter expected after #");
                             }else if(idt === "__VA_ARGS__"){
-                                if(vari){
+                                if(this.vari){
                                     s.add(idt);
-                                    tokens.push({type: "stringize",data: parv.size});
+                                    tokens.push({type: "stringize",data: this.pc-1});
                                 }else{
                                     s.err(idt,"__VA_ARGS__ in non-variadic macro");
                                 }
                             }else{
-                                const par = parv.get(idt);
+                                const par = this.parv.get(idt);
                                 if(par !== undefined){
                                     tokens.push({type: "stringize",data: par});
                                     s.add(idt);
@@ -479,6 +490,7 @@ class MacroDefinition{
                     s.spn(pptok.token.data,"tp");
                     if(tokens.length !== 0 && tokens[tokens.length-1].type === "parameter"){
                         tokens[tokens.length-1].type = "raw-parameter";
+                        this.pseq.pop();
                     }
                     break;
                 case "miscellaneous":
@@ -681,7 +693,6 @@ function expandargs(sseq: Token[],args: PPSteppedArg[]){
         switch(tok.type){
             case "vaopt":
                 if(args[tok.vaind].expanded.length > 0){
-                    args[tok.vaind].used = true;
                     placemark(dst,expandargs(tok.data,args));
                 }else{
                     dst.push({type: "placemark",data: ""});
@@ -689,7 +700,6 @@ function expandargs(sseq: Token[],args: PPSteppedArg[]){
                 break;
             case "parameter":
                 placemark(dst,args[tok.data].expanded);
-                args[tok.data].used = true;
                 break;
             case "raw-parameter":
                 placemark(dst,args[tok.data].unexpanded);
@@ -728,7 +738,8 @@ type PPSteppedArg = {
     expanded: SourceToken[],
     unexpanded: SourceToken[],
     steps: HTMLElement,
-    used: boolean
+    useful: boolean,
+    error?: ExpansionError
 };
 class ExpansionError{
     private what: string;
@@ -739,12 +750,41 @@ class ExpansionError{
         return this.what;
     }
 };
-function scan_ppargs(pptoks: TokenScanner,parc: number,isva: boolean,map: Map<string,MacroDefinition>): PPSteppedArg[]{
-    const args: SourceToken[][] = [];
-    for(let i=0;i<parc;++i){
-        args.push([]);
+function render_error(what: string,elab: HTMLElement){
+    const row = document.createElement("div");
+    rdspn(row,what,"errmsg");
+    elab.append(row);
+}
+function preprocess_pparg(seq: SourceToken[],env: ExpansionEnv,ind: number,useful: boolean): PPSteppedArg{
+    const prevctr = env.counter;
+    const elab = document.createElement("details");
+    const summ = document.createElement("summary");
+    summ.textContent = `Expansion of argument #${ind+1}`;
+    elab.append(summ);
+    const l1 = document.createElement("div");
+    render_pptoks(seq,l1);
+    elab.append(l1);
+    try{
+        const exp = step_pptoks(new TokenScanner(seq),env,elab);
+        if(!useful) env.counter = prevctr;
+        return {expanded: exp,unexpanded: seq,useful,steps: elab};
+    }catch(e){
+        if(e instanceof ExpansionError){
+            render_error(e.toString(),elab);
+            if(!useful) env.counter = prevctr;
+            return {expanded: [{type: "miscellaneous",data: "<error>"}],unexpanded: seq,steps: elab,useful,error: e};
+        }else{
+            if(!useful) env.counter = prevctr;
+            throw e;
+        }
     }
-    if(isva) args.push([]);
+}
+function scan_ppargs(pptoks: TokenScanner,mref: MacroDefinition,env: ExpansionEnv){
+    const parcm1 = mref.parc-1;
+    const args: {data: SourceToken[],processed: boolean}[] = [];
+    for(let i=0;i<mref.parc;++i){
+        args.push({data: [],processed: false});
+    }
     if(args.length === 0 && pptoks.peek()?.data !== ")") throw new ExpansionError("Parameter passed to niladic macro");
     let argi = 0;
     let paren = 0;
@@ -755,18 +795,14 @@ function scan_ppargs(pptoks: TokenScanner,parc: number,isva: boolean,map: Map<st
             switch(pptok.data){
                 case ",":
                     if(paren > 0){
-                        args[argi].push(pptok);
-                    }else if(argi + 1 < parc){
+                        args[argi].data.push(pptok);
+                    }else if(argi < parcm1){
                         ++argi;
                     }else{
-                        if(!isva){
+                        if(!mref.isva){
                             throw new ExpansionError("Too many macro arguments");
                         }
-                        if(argi + 1 === parc){
-                            argi = parc;
-                        }else{
-                            args[parc].push(pptok);
-                        }
+                        args[argi].data.push(pptok);
                     }
                     continue;
                 case "(":
@@ -774,25 +810,35 @@ function scan_ppargs(pptoks: TokenScanner,parc: number,isva: boolean,map: Map<st
                     break;
                 case ")":
                     if(--paren < 0){
-                        if(argi+1 < parc) throw new ExpansionError(`Too few arguments (${argi+1} is below the minimum of ${parc})`);
-                        return args.map((seq,i) => {
-                            const elab = document.createElement("details");
-                            const summ = document.createElement("summary");
-                            summ.textContent = `Expansion of argument #${i+1}`;
-                            elab.append(summ);
-                            const l1 = document.createElement("div");
-                            render_pptoks(seq,l1);
-                            elab.append(l1);
-                            return {expanded: step_pptoks(new TokenScanner(seq),map,elab),unexpanded: seq,steps: elab,used: false};
-                        });
+                        const rparc = mref.isva?parcm1:mref.parc;
+                        if(argi+1 < rparc) throw new ExpansionError(`Too few arguments (${argi+1} is below the minimum of ${rparc})`);
+                        let hasva = false;
+                        let rseq: PPSteppedArg[] = Array.from({length: args.length});
+                        for(const roe of mref.resorder){
+                            if(roe.vaopt && !hasva) continue;
+                            if(!args[roe.ind].processed){
+                                args[roe.ind].processed = true;
+                                const result = preprocess_pparg(args[roe.ind].data,env,roe.ind,true);
+                                rseq[roe.ind] = result;
+                                if(roe.ind === rparc && (result.error !== undefined || result.expanded.length !== 0)){
+                                    hasva = true;
+                                }
+                            }
+                        }
+                        for(let i=0;i<args.length;++i){
+                            if(!args[i].processed){
+                                rseq[i] = preprocess_pparg(args[i].data,env,i,false);
+                            }
+                        }
+                        return rseq;
                     }
                     break;
             }
         }
-        args[argi].push(pptok);
+        args[argi].data.push(pptok);
     }
 }
-type StepToken = SourceToken | {type: "arg" | "expanded",data: SourceToken[]} | {type: "replacing",data: StepToken[]};
+type StepToken = SourceToken | {type: "arg",data: SourceToken[],useful: boolean} | {type: "expanded",data: SourceToken[]} | {type: "replacing",data: StepToken[]};
 function render_step(step: StepToken[],elab: HTMLElement){
     const row = document.createElement("div");
     render_pptoks(step,row);
@@ -806,8 +852,9 @@ function render_step_dets(step: StepToken[],elab: HTMLElement){
     elab.append(row);
     return row;
 }
+type ExpansionEnv = {map: Map<string,MacroDefinition>,counter: bigint};
 // sequence-modifying
-function step_pptoks(pptoks: TokenScanner,map: Map<string,MacroDefinition>,elab: HTMLElement): SourceToken[]{
+function step_pptoks(pptoks: TokenScanner,env: ExpansionEnv,elab: HTMLElement): SourceToken[]{
     const dst: SourceToken[] = [];
     for(let expstep=600;expstep--;){
         let pptok = pptoks.peek();
@@ -816,46 +863,63 @@ function step_pptoks(pptoks: TokenScanner,map: Map<string,MacroDefinition>,elab:
             return dst;
         }
         if(pptok.type === "identifier"){
-            const sad = pptoks.is_blue(pptok.data);
-            pptoks.skip();
-            const mref = map.get(pptok.data);
-            if(mref !== undefined){
-                if(sad){
-                    pptok = {type: "blue",data: pptok.data};
-                }else if(mref.is_func){
-                    const lp = pptoks.peek();
-                    if(lp !== undefined && lp.type === "punctuator" && lp.data === "("){
-                        pptoks.skip();
-                        const ppargv = scan_ppargs(pptoks,mref.parc,mref.isva,map);
-                        const rest = pptoks.rest();
-                        const replist = expandargs(mref.replist,ppargv);
-                        pptoks.push(replist,pptok.data);
-                        const ral: StepToken[] = [pptok,lp];
-                        const ppargtoks = ppargv.map(a => ({type: "arg",data: a.expanded} satisfies StepToken));
-                        for(let i=0;i<ppargtoks.length;++i){
-                            if(i !== 0) ral.push({type: "punctuator",data: ","});
-                            ral.push(ppargtoks[i]);
-                        }
-                        ral.push({type: "punctuator",data: ")"});
-                        const arg_scanning_step = (dst as StepToken[]).concat({type: "replacing",data: ral},...rest);
-                        if(ppargv.some(x => x.used)){
-                            const dets = render_step_dets(arg_scanning_step,elab);
-                            for(const pparg of ppargv){
-                                if(pparg.used) dets.append(pparg.steps);
+            if(pptok.data === "__COUNTER__"){
+                pptoks.skip();
+                const rest = pptoks.rest();
+                const replist: SourceToken[] = [{type: "number",data: (env.counter++).toString()}];
+                render_step((dst as StepToken[]).concat({type: "replacing",data: [pptok]},rest),elab);
+                render_step((dst as StepToken[]).concat({type: "expanded",data: replist},rest),elab);
+                pptoks.push(replist,"");
+                continue;
+            }else{
+                const sad = pptoks.is_blue(pptok.data);
+                pptoks.skip();
+                const mref = env.map.get(pptok.data);
+                if(mref !== undefined){
+                    if(sad){
+                        pptok = {type: "blue",data: pptok.data};
+                    }else if(mref.is_func){
+                        const lp = pptoks.peek();
+                        if(lp !== undefined && lp.type === "punctuator" && lp.data === "("){
+                            pptoks.skip();
+                            const ppargv = scan_ppargs(pptoks,mref,env);
+                            const rest = pptoks.rest();
+                            const replist = expandargs(mref.replist,ppargv);
+                            pptoks.push(replist,pptok.data);
+                            const ral: StepToken[] = [pptok,lp];
+                            const ppargtoks = ppargv.map((a,i) => ({type: "arg",data: a.expanded,useful: ppargv[i].useful} satisfies StepToken));
+                            for(let i=0;i<ppargtoks.length;++i){
+                                if(i !== 0) ral.push({type: "punctuator",data: ","});
+                                ral.push(ppargtoks[i]);
                             }
-                        }else{
-                            render_step(arg_scanning_step,elab);
+                            ral.push({type: "punctuator",data: ")"});
+                            const arg_scanning_step = (dst as StepToken[]).concat({type: "replacing",data: ral},...rest);
+                            
+                            let error: ExpansionError | undefined = undefined;
+                            const dets = render_step_dets(arg_scanning_step,elab);
+                            for(let i=0;i<ppargv.length;++i){
+                                const pparg = ppargv[i];
+                                if(pparg.useful && pparg.error !== undefined){
+                                    render_error(`In argument #${i+1}: ${pparg.error.toString()}`,elab);
+                                    error = pparg.error;
+                                }
+                                dets.append(pparg.steps);
+                                if(!pparg.useful) pparg.steps.classList.add("det-unused");
+                            }
+                            if(error !== undefined){
+                                throw error;
+                            }
+                            render_step((dst as StepToken[]).concat({type: "expanded",data: replist},...rest),elab);
+                            continue;
                         }
-                        render_step((dst as StepToken[]).concat({type: "expanded",data: replist},...rest),elab);
+                    }else{
+                        const rest = pptoks.rest();
+                        const replist = expandargs(mref.replist,[]);
+                        pptoks.push(replist,pptok.data);
+                        render_step((dst as StepToken[]).concat({type: "replacing",data: [pptok]},rest),elab);
+                        render_step((dst as StepToken[]).concat({type: "expanded",data: replist},rest),elab);
                         continue;
                     }
-                }else{
-                    const rest = pptoks.rest();
-                    const replist = expandargs(mref.replist,[]);
-                    pptoks.push(replist,pptok.data);
-                    render_step((dst as StepToken[]).concat({type: "replacing",data: [pptok]},rest),elab);
-                    render_step((dst as StepToken[]).concat({type: "expanded",data: replist},rest),elab);
-                    continue;
                 }
             }
         }else{
@@ -883,6 +947,7 @@ function render_pptoks(toks: StepToken[],to: HTMLElement){
             case "arg": {
                 const al = document.createElement("span");
                 al.classList.add("ma");
+                if(!st.useful) al.classList.add("expr-unused");
                 render_spptoks(st.data,al);
                 to.append(rblnk(),al);
                 break;
@@ -919,12 +984,10 @@ function maceval(s: Formatter,map: Map<string,MacroDefinition>,elab: HTMLElement
         render_srcpptok(pptok.token,s);
     }
     try{
-        step_pptoks(new TokenScanner(pptoks),map,elab);
+        step_pptoks(new TokenScanner(pptoks),{map,counter: 0n},elab);
     }catch(e){
         if(e instanceof ExpansionError){
-            const row = document.createElement("div");
-            rdspn(row,e.toString(),"errmsg");
-            elab.append(row);
+            render_error(e.toString(),elab);
         }else throw e;
     }
 }

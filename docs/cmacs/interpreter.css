@@ -3,16 +3,19 @@ body{
     flex-direction: column;
     align-items: center;
     margin-top: 15vh;
+    margin-bottom: 15vh;
     width: 75%;
 }
 .mline-wrapper{
     overflow-x: auto;
+    overflow-y: hidden;
     scrollbar-gutter: stable;
     background-color: light-dark(white,black);
     >.mline{
         position: relative;
         display: flex;
         min-width: fit-content;
+        width: 100%;
         height: 1lh;
         font: 15pt monospace;
         white-space: pre;
@@ -32,6 +35,9 @@ body{
                 background-color: #2aaaff5b;
             }
         }
+        &+:not(:empty){
+            background-color: light-dark(#f5f5f5,#323232);
+        }
     }
 }
 .merrs{
@@ -48,6 +54,13 @@ body{
     font: 15pt monospace;
     details>:not(summary){
         margin-left: 2ch;
+    }
+    >div{
+        min-height: 1lh;
+        &:empty::before{
+            content: "empty";
+            opacity: 50%;
+        }
     }
 }
 .err{
@@ -67,4 +80,10 @@ body{
 }
 h1{
     font-size: large;
+}
+.expr-unused{
+    opacity: 50%;
+}
+.det-unused>summary{
+    opacity: 50%;
 }
