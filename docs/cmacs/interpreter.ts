@@ -732,6 +732,13 @@ function expandargs(sseq: Token[],args: PPSteppedArg[]){
             paste_at = -1;
         }
     }
+    let j = 0;
+    for(let i=0;i<dst.length;++i){
+        if(dst[i].type !== "placemark"){
+            dst[j++] = dst[i];
+        }
+    }
+    dst.length = j;
     return dst;
 }
 type PPSteppedArg = {
